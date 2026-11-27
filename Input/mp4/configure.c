@@ -26,9 +26,10 @@
 #include "libxmms/titlestring.h"
 
 #include "mp4.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 static GtkWidget *configure_win;
+static GtkWidget *stream_page;
 static GtkWidget *tag_override, *tag_box, *tag_entry, *tag_desc;
 
 static void configure_ok(GtkWidget *w, gpointer data)
@@ -38,7 +39,7 @@ static void configure_ok(GtkWidget *w, gpointer data)
 	(void) w;
 	(void) data;
 
-	http_stream_config_page_apply();
+	http_stream_config_page_apply(stream_page);
 
 	mp4_cfg.tag_override =
 		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(tag_override));
@@ -122,7 +123,10 @@ void mp4_configure(void)
 
 	notebook = gtk_notebook_new();
 	gtk_box_pack_start(GTK_BOX(vbox), notebook, TRUE, TRUE, 0);
-	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), http_stream_config_page(),
+	stream_page = http_stream_config_page();
+	gtk_signal_connect(GTK_OBJECT(stream_page), "destroy",
+			   GTK_SIGNAL_FUNC(gtk_widget_destroyed), &stream_page);
+	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), stream_page,
 				 gtk_label_new(_("Streaming")));
 	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), title_page(),
 				 gtk_label_new(_("Title")));

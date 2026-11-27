@@ -18,10 +18,10 @@
  */
 
 /*
- * HTTP streaming for the input plugins: one stream at a time, fetched by
- * a thread of its own into a ring buffer the plugin reads from. The
- * settings are shared by every plugin, in the "stream" section of the
- * XMMS configuration.
+ * HTTP streaming for the input plugins, kept by XMMS itself: one stream
+ * at a time, fetched by a thread of its own into a ring buffer the
+ * plugin reads from. The settings are shared by every plugin, in the
+ * "stream" section of the XMMS configuration.
  */
 
 #ifndef HTTPSTREAM_H
@@ -64,11 +64,11 @@ extern HttpStreamConfig http_stream_cfg;
 void http_stream_config_load(void);
 
 /*
- * The settings page for a plugin's configuration dialog, and the call
- * its OK button makes to keep what was set there.
+ * A settings page for a plugin's configuration dialog, and the call its
+ * OK button makes to keep what was set on that page.
  */
 GtkWidget *http_stream_config_page(void);
-void http_stream_config_page_apply(void);
+void http_stream_config_page_apply(GtkWidget *page);
 
 /* Whether name is an http:// or https:// URL. */
 gboolean http_stream_is_url(const gchar *name);

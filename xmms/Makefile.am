@@ -5,10 +5,10 @@ xmmsincludedir = $(includedir)/xmms
 bin_PROGRAMS = xmms
 
 xmms_LDFLAGS = -export-dynamic
-xmms_LDADD = @GTK_LIBS@ @SAMPLERATE_LIBS@ @PTHREAD_LIBS@ \
+xmms_LDADD = @GTK_LIBS@ @SAMPLERATE_LIBS@ @PTHREAD_LIBS@ @SSL_LIBS@ \
 $(top_builddir)/libxmms/libxmms.la @LTLIBINTL@
 
-AM_CPPFLAGS = @GTK_CFLAGS@ @SAMPLERATE_CFLAGS@ @XMMS_DEFINES@ -I$(top_srcdir)
+AM_CPPFLAGS = @GTK_CFLAGS@ @SAMPLERATE_CFLAGS@ @SSL_CFLAGS@ @XMMS_DEFINES@ -I$(top_srcdir)
 
 
 xmms_SOURCES =  bmp.c bmp.h \
@@ -17,6 +17,7 @@ util.c util.h \
 output.c output.h outputcore.c eqfilter.c resample.c resample.h \
 fft.c fft.h \
 input.c input.h \
+httpstream.c httpstream.h \
 effect.c effect.h \
 general.c general.h \
 visualization.c visualization.h \

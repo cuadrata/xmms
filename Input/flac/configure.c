@@ -42,7 +42,7 @@
 
 #include "share/replaygain_synthesis.h" /* for NOISE_SHAPING_LOW */
 #include "configure.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 #include "xmms/i18n.h"
 
 /*
@@ -81,6 +81,7 @@ flac_config_t flac_cfg = {
 
 
 static GtkWidget *flac_configurewin = NULL;
+static GtkWidget *stream_page;
 static GtkWidget *vbox, *notebook;
 
 static GtkWidget *title_tag_override, *title_tag_box, *title_tag_entry, *title_desc;
@@ -124,7 +125,7 @@ static void flac_configurewin_ok(GtkWidget * widget, gpointer data)
 	xmms_cfg_write_int(cfg, "flac", "output.resolution.replaygain.noise_shaping", flac_cfg.output.resolution.replaygain.noise_shaping);
 	xmms_cfg_write_int(cfg, "flac", "output.resolution.replaygain.bps_out", flac_cfg.output.resolution.replaygain.bps_out);
 	/* streaming */
-	http_stream_config_page_apply();
+	http_stream_config_page_apply(stream_page);
 
 	xmms_cfg_write_default_file(cfg);
 	xmms_cfg_free(cfg);
@@ -418,7 +419,10 @@ void FLAC_XMMS__configure(void)
 
 	/* Streaming */
 
-	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), http_stream_config_page(), gtk_label_new(_("Streaming")));
+	stream_page = http_stream_config_page();
+	gtk_signal_connect(GTK_OBJECT(stream_page), "destroy",
+			   GTK_SIGNAL_FUNC(gtk_widget_destroyed), &stream_page);
+	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), stream_page, gtk_label_new(_("Streaming")));
 
 	/* Buttons */
 

@@ -6,9 +6,9 @@ endif
 
 libdir = $(plugindir)/$(INPUT_PLUGIN_DIR)
 
-AM_CPPFLAGS = @GTK_CFLAGS@ @MPG123_CFLAGS@ -I$(top_srcdir) -I$(top_srcdir)/Input/common
+AM_CPPFLAGS = @GTK_CFLAGS@ @MPG123_CFLAGS@ -I$(top_srcdir)
 in_mpg123_la_LDFLAGS = -module -avoid-version @PLUGIN_LDFLAGS@
-in_mpg123_la_LIBADD = $(top_builddir)/Input/common/libhttpstream.la \
+in_mpg123_la_LIBADD = \
 	@GTK_LIBS@ @PTHREAD_LIBS@ @MPG123_LIBS@ -lm \
 	$(top_builddir)/libxmms/libxmms.la
 

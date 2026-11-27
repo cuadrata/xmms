@@ -7,7 +7,7 @@
 #include <pthread.h>
 
 #include "vorbis.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 #include "libxmms/configfile.h"
 #include "libxmms/dirbrowser.h"
 #include "libxmms/titlestring.h"
@@ -18,6 +18,7 @@
 extern pthread_mutex_t vf_mutex;
 
 static GtkWidget *vorbis_configurewin = NULL;
+static GtkWidget *stream_page;
 static GtkWidget *vbox, *notebook;
 
 static GtkWidget *title_tag_override, *title_tag_box, *title_tag_entry, *title_desc;
@@ -30,7 +31,7 @@ static void vorbis_configurewin_ok(GtkWidget * widget, gpointer data)
 	ConfigFile *cfg;
 	GtkToggleButton *tb;
 
-	http_stream_config_page_apply();
+	http_stream_config_page_apply(stream_page);
 
 	g_free(vorbis_cfg.tag_format);
         vorbis_cfg.tag_format = g_strdup(gtk_entry_get_text(GTK_ENTRY(title_tag_entry)));	
@@ -108,7 +109,10 @@ void vorbis_configure(void)
 	notebook = gtk_notebook_new();
 	gtk_box_pack_start(GTK_BOX(vbox), notebook, TRUE, TRUE, 0);
 
-	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), http_stream_config_page(), gtk_label_new(_("Streaming")));
+	stream_page = http_stream_config_page();
+	gtk_signal_connect(GTK_OBJECT(stream_page), "destroy",
+			   GTK_SIGNAL_FUNC(gtk_widget_destroyed), &stream_page);
+	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), stream_page, gtk_label_new(_("Streaming")));
 
 	/* Title config.. */
 

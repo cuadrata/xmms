@@ -9,9 +9,9 @@ endif
 
 libdir = $(plugindir)/$(INPUT_PLUGIN_DIR)
 
-AM_CPPFLAGS = @GTK_CFLAGS@ @FLAC_CFLAGS@ -I$(top_srcdir) -I$(srcdir) -I$(top_srcdir)/Input/common
+AM_CPPFLAGS = @GTK_CFLAGS@ @FLAC_CFLAGS@ -I$(top_srcdir) -I$(srcdir)
 in_flac_la_LDFLAGS = -module -avoid-version @PLUGIN_LDFLAGS@
-in_flac_la_LIBADD = $(top_builddir)/Input/common/libhttpstream.la @GTK_LIBS@ @PTHREAD_LIBS@ @FLAC_LIBS@ -lm \
+in_flac_la_LIBADD = @GTK_LIBS@ @PTHREAD_LIBS@ @FLAC_LIBS@ -lm \
 	$(top_builddir)/libxmms/libxmms.la
 
 in_flac_la_SOURCES = \

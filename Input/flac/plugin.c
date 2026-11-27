@@ -43,7 +43,7 @@
 #include "share/grabbag.h"
 #include "share/replaygain_synthesis.h"
 #include "configure.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 #include "tag.h"
 
 #ifdef min

@@ -39,7 +39,7 @@
 
 #include "mpg123-plugin.h"
 #include "id3v2.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 static GtkWidget *window = NULL;
 static GtkWidget *filename_entry, *id3_frame;

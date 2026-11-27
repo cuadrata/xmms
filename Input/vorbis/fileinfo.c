@@ -40,7 +40,7 @@
 
 #include "vorbis.h"
 #include "vcedit.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 static struct vte_struct {
 	FILE *in;

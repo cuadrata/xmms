@@ -132,52 +132,83 @@ static void config_save(void)
  * The settings page
  */
 
-static GtkWidget *page, *size_spin, *pre_spin;
-static GtkWidget *proxy_use, *proxy_hbox, *proxy_host_entry, *proxy_port_entry;
-static GtkWidget *proxy_auth_use, *proxy_auth_hbox;
-static GtkWidget *proxy_user_entry, *proxy_pass_entry;
-static GtkWidget *save_use, *save_hbox, *save_entry, *save_browser;
-static GtkWidget *title_use;
+/* Each plugin's dialog has a page of its own, all for the same settings. */
+typedef struct
+{
+	GtkWidget *page, *size_spin, *pre_spin;
+	GtkWidget *proxy_use, *proxy_hbox, *proxy_host_entry, *proxy_port_entry;
+	GtkWidget *proxy_auth_use, *proxy_auth_hbox;
+	GtkWidget *proxy_user_entry, *proxy_pass_entry;
+	GtkWidget *save_use, *save_hbox, *save_entry;
+	GtkWidget *title_use;
+} Page;
 
 static void proxy_toggled(GtkWidget *w, gpointer data)
 {
+	Page *p = data;
 	gboolean use_proxy, use_auth;
 
-	use_proxy = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(proxy_use));
-	use_auth = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(proxy_auth_use));
-	gtk_widget_set_sensitive(proxy_hbox, use_proxy);
-	gtk_widget_set_sensitive(proxy_auth_use, use_proxy);
-	gtk_widget_set_sensitive(proxy_auth_hbox, use_proxy && use_auth);
+	use_proxy = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->proxy_use));
+	use_auth = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->proxy_auth_use));
+	gtk_widget_set_sensitive(p->proxy_hbox, use_proxy);
+	gtk_widget_set_sensitive(p->proxy_auth_use, use_proxy);
+	gtk_widget_set_sensitive(p->proxy_auth_hbox, use_proxy && use_auth);
 }
 
 static void save_toggled(GtkWidget *w, gpointer data)
 {
-	gtk_widget_set_sensitive(save_hbox,
-		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(save_use)));
+	Page *p = data;
+
+	gtk_widget_set_sensitive(p->save_hbox,
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->save_use)));
 }
+
+/* One directory browser at a time, for the page that opened it. */
+static GtkWidget *save_browser;
+static Page *browsing;
 
 static void save_dir_chosen(gchar *dir)
 {
-	gtk_entry_set_text(GTK_ENTRY(save_entry), dir);
+	if (browsing)
+		gtk_entry_set_text(GTK_ENTRY(browsing->save_entry), dir);
+}
+
+static void save_browser_gone(GtkWidget *w, gpointer data)
+{
+	save_browser = NULL;
+	browsing = NULL;
 }
 
 static void save_browse(GtkWidget *w, gpointer data)
 {
+	Page *p = data;
 	GtkWidget *toplevel;
 
 	if (save_browser)
+	{
+		gdk_window_raise(save_browser->window);
 		return;
+	}
+	browsing = p;
 	save_browser = xmms_create_dir_browser(
 		_("Select the directory where you want to store the streams:"),
-		gtk_entry_get_text(GTK_ENTRY(save_entry)),
+		gtk_entry_get_text(GTK_ENTRY(p->save_entry)),
 		GTK_SELECTION_SINGLE, save_dir_chosen);
 	gtk_signal_connect(GTK_OBJECT(save_browser), "destroy",
-			   GTK_SIGNAL_FUNC(gtk_widget_destroyed), &save_browser);
-	toplevel = gtk_widget_get_toplevel(page);
+			   GTK_SIGNAL_FUNC(save_browser_gone), NULL);
+	toplevel = gtk_widget_get_toplevel(p->page);
 	if (GTK_IS_WINDOW(toplevel))
 		gtk_window_set_transient_for(GTK_WINDOW(save_browser),
 					     GTK_WINDOW(toplevel));
 	gtk_widget_show(save_browser);
+}
+
+/* A page going takes its browser with it. */
+static void page_destroyed(GtkWidget *w, gpointer data)
+{
+	if (browsing == data && save_browser)
+		gtk_widget_destroy(save_browser);
+	g_free(data);
 }
 
 static GtkWidget *labelled(GtkWidget *box, const gchar *text, GtkWidget *w,
@@ -204,95 +235,97 @@ static GtkWidget *framed(GtkWidget *vbox, const gchar *title, gboolean hbox)
 GtkWidget *http_stream_config_page(void)
 {
 	HttpStreamConfig *c = &http_stream_cfg;
+	Page *p = g_new0(Page, 1);
 	GtkObject *adj;
 	GtkWidget *box, *hbox, *browse;
 	gchar *port;
 
 	http_stream_config_load();
 
-	page = gtk_vbox_new(FALSE, 0);
-	gtk_signal_connect(GTK_OBJECT(page), "destroy",
-			   GTK_SIGNAL_FUNC(gtk_widget_destroyed), &page);
+	p->page = gtk_vbox_new(FALSE, 0);
+	gtk_object_set_data(GTK_OBJECT(p->page), "http_stream_page", p);
+	gtk_signal_connect(GTK_OBJECT(p->page), "destroy",
+			   GTK_SIGNAL_FUNC(page_destroyed), p);
 
 	/* Buffering */
-	box = framed(page, _("Buffering:"), TRUE);
+	box = framed(p->page, _("Buffering:"), TRUE);
 	hbox = gtk_hbox_new(FALSE, 5);
 	gtk_box_pack_start(GTK_BOX(box), hbox, TRUE, TRUE, 0);
 	adj = gtk_adjustment_new(c->buffer_size, 4, 4096, 4, 4, 4);
-	size_spin = labelled(hbox, _("Buffer size (kb):"),
-			     gtk_spin_button_new(GTK_ADJUSTMENT(adj), 8, 0), FALSE);
-	gtk_widget_set_usize(size_spin, 60, -1);
+	p->size_spin = labelled(hbox, _("Buffer size (kb):"),
+				gtk_spin_button_new(GTK_ADJUSTMENT(adj), 8, 0), FALSE);
+	gtk_widget_set_usize(p->size_spin, 60, -1);
 	hbox = gtk_hbox_new(FALSE, 5);
 	gtk_box_pack_start(GTK_BOX(box), hbox, TRUE, TRUE, 0);
 	adj = gtk_adjustment_new(c->prebuffer, 0, 90, 1, 1, 1);
-	pre_spin = labelled(hbox, _("Pre-buffer (percent):"),
-			    gtk_spin_button_new(GTK_ADJUSTMENT(adj), 1, 0), FALSE);
-	gtk_widget_set_usize(pre_spin, 60, -1);
+	p->pre_spin = labelled(hbox, _("Pre-buffer (percent):"),
+			       gtk_spin_button_new(GTK_ADJUSTMENT(adj), 1, 0), FALSE);
+	gtk_widget_set_usize(p->pre_spin, 60, -1);
 
 	/* Proxy */
-	box = framed(page, _("Proxy:"), FALSE);
-	proxy_use = gtk_check_button_new_with_label(_("Use proxy"));
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(proxy_use), c->use_proxy);
-	gtk_signal_connect(GTK_OBJECT(proxy_use), "clicked",
-			   GTK_SIGNAL_FUNC(proxy_toggled), NULL);
-	gtk_box_pack_start(GTK_BOX(box), proxy_use, FALSE, FALSE, 0);
+	box = framed(p->page, _("Proxy:"), FALSE);
+	p->proxy_use = gtk_check_button_new_with_label(_("Use proxy"));
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(p->proxy_use), c->use_proxy);
+	gtk_signal_connect(GTK_OBJECT(p->proxy_use), "clicked",
+			   GTK_SIGNAL_FUNC(proxy_toggled), p);
+	gtk_box_pack_start(GTK_BOX(box), p->proxy_use, FALSE, FALSE, 0);
 
-	proxy_hbox = gtk_hbox_new(FALSE, 5);
-	gtk_box_pack_start(GTK_BOX(box), proxy_hbox, FALSE, FALSE, 0);
-	proxy_host_entry = labelled(proxy_hbox, _("Host:"), gtk_entry_new(), TRUE);
-	gtk_entry_set_text(GTK_ENTRY(proxy_host_entry), c->proxy_host);
-	proxy_port_entry = labelled(proxy_hbox, _("Port:"), gtk_entry_new(), FALSE);
-	gtk_widget_set_usize(proxy_port_entry, 50, -1);
+	p->proxy_hbox = gtk_hbox_new(FALSE, 5);
+	gtk_box_pack_start(GTK_BOX(box), p->proxy_hbox, FALSE, FALSE, 0);
+	p->proxy_host_entry = labelled(p->proxy_hbox, _("Host:"), gtk_entry_new(), TRUE);
+	gtk_entry_set_text(GTK_ENTRY(p->proxy_host_entry), c->proxy_host);
+	p->proxy_port_entry = labelled(p->proxy_hbox, _("Port:"), gtk_entry_new(), FALSE);
+	gtk_widget_set_usize(p->proxy_port_entry, 50, -1);
 	port = g_strdup_printf("%d", c->proxy_port);
-	gtk_entry_set_text(GTK_ENTRY(proxy_port_entry), port);
+	gtk_entry_set_text(GTK_ENTRY(p->proxy_port_entry), port);
 	g_free(port);
 
-	proxy_auth_use = gtk_check_button_new_with_label(_("Use authentication"));
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(proxy_auth_use),
+	p->proxy_auth_use = gtk_check_button_new_with_label(_("Use authentication"));
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(p->proxy_auth_use),
 				     c->proxy_use_auth);
-	gtk_signal_connect(GTK_OBJECT(proxy_auth_use), "clicked",
-			   GTK_SIGNAL_FUNC(proxy_toggled), NULL);
-	gtk_box_pack_start(GTK_BOX(box), proxy_auth_use, FALSE, FALSE, 0);
+	gtk_signal_connect(GTK_OBJECT(p->proxy_auth_use), "clicked",
+			   GTK_SIGNAL_FUNC(proxy_toggled), p);
+	gtk_box_pack_start(GTK_BOX(box), p->proxy_auth_use, FALSE, FALSE, 0);
 
-	proxy_auth_hbox = gtk_hbox_new(FALSE, 5);
-	gtk_box_pack_start(GTK_BOX(box), proxy_auth_hbox, FALSE, FALSE, 0);
-	proxy_user_entry = labelled(proxy_auth_hbox, _("Username:"),
-				    gtk_entry_new(), TRUE);
+	p->proxy_auth_hbox = gtk_hbox_new(FALSE, 5);
+	gtk_box_pack_start(GTK_BOX(box), p->proxy_auth_hbox, FALSE, FALSE, 0);
+	p->proxy_user_entry = labelled(p->proxy_auth_hbox, _("Username:"),
+				       gtk_entry_new(), TRUE);
 	if (c->proxy_user)
-		gtk_entry_set_text(GTK_ENTRY(proxy_user_entry), c->proxy_user);
-	proxy_pass_entry = labelled(proxy_auth_hbox, _("Password:"),
-				    gtk_entry_new(), TRUE);
+		gtk_entry_set_text(GTK_ENTRY(p->proxy_user_entry), c->proxy_user);
+	p->proxy_pass_entry = labelled(p->proxy_auth_hbox, _("Password:"),
+				       gtk_entry_new(), TRUE);
 	if (c->proxy_pass)
-		gtk_entry_set_text(GTK_ENTRY(proxy_pass_entry), c->proxy_pass);
-	gtk_entry_set_visibility(GTK_ENTRY(proxy_pass_entry), FALSE);
-	proxy_toggled(NULL, NULL);
+		gtk_entry_set_text(GTK_ENTRY(p->proxy_pass_entry), c->proxy_pass);
+	gtk_entry_set_visibility(GTK_ENTRY(p->proxy_pass_entry), FALSE);
+	proxy_toggled(NULL, p);
 
 	/* Saving */
-	box = framed(page, _("Save stream to disk:"), FALSE);
-	save_use = gtk_check_button_new_with_label(_("Save stream to disk"));
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(save_use), c->save_stream);
-	gtk_signal_connect(GTK_OBJECT(save_use), "clicked",
-			   GTK_SIGNAL_FUNC(save_toggled), NULL);
-	gtk_box_pack_start(GTK_BOX(box), save_use, FALSE, FALSE, 0);
-	save_hbox = gtk_hbox_new(FALSE, 5);
-	gtk_box_pack_start(GTK_BOX(box), save_hbox, FALSE, FALSE, 0);
-	save_entry = labelled(save_hbox, _("Path:"), gtk_entry_new(), TRUE);
-	gtk_entry_set_text(GTK_ENTRY(save_entry), c->save_path);
+	box = framed(p->page, _("Save stream to disk:"), FALSE);
+	p->save_use = gtk_check_button_new_with_label(_("Save stream to disk"));
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(p->save_use), c->save_stream);
+	gtk_signal_connect(GTK_OBJECT(p->save_use), "clicked",
+			   GTK_SIGNAL_FUNC(save_toggled), p);
+	gtk_box_pack_start(GTK_BOX(box), p->save_use, FALSE, FALSE, 0);
+	p->save_hbox = gtk_hbox_new(FALSE, 5);
+	gtk_box_pack_start(GTK_BOX(box), p->save_hbox, FALSE, FALSE, 0);
+	p->save_entry = labelled(p->save_hbox, _("Path:"), gtk_entry_new(), TRUE);
+	gtk_entry_set_text(GTK_ENTRY(p->save_entry), c->save_path);
 	browse = gtk_button_new_with_label(_("Browse"));
 	gtk_signal_connect(GTK_OBJECT(browse), "clicked",
-			   GTK_SIGNAL_FUNC(save_browse), NULL);
-	gtk_box_pack_start(GTK_BOX(save_hbox), browse, FALSE, FALSE, 0);
-	save_toggled(NULL, NULL);
+			   GTK_SIGNAL_FUNC(save_browse), p);
+	gtk_box_pack_start(GTK_BOX(p->save_hbox), browse, FALSE, FALSE, 0);
+	save_toggled(NULL, p);
 
 	/* Titles */
-	box = framed(page, _("SHOUT/Icecast:"), FALSE);
-	title_use = gtk_check_button_new_with_label(
+	box = framed(p->page, _("SHOUT/Icecast:"), FALSE);
+	p->title_use = gtk_check_button_new_with_label(
 		_("Enable SHOUT/Icecast title streaming"));
-	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(title_use),
+	gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(p->title_use),
 				     c->title_streaming);
-	gtk_box_pack_start(GTK_BOX(box), title_use, FALSE, FALSE, 0);
+	gtk_box_pack_start(GTK_BOX(box), p->title_use, FALSE, FALSE, 0);
 
-	return page;
+	return p->page;
 }
 
 static gchar *entry_text_or_null(GtkWidget *entry)
@@ -302,29 +335,30 @@ static gchar *entry_text_or_null(GtkWidget *entry)
 	return *text ? g_strdup(text) : NULL;
 }
 
-void http_stream_config_page_apply(void)
+void http_stream_config_page_apply(GtkWidget *page)
 {
 	HttpStreamConfig *c = &http_stream_cfg;
+	Page *p;
 
-	if (!page)
+	if (!page || !(p = gtk_object_get_data(GTK_OBJECT(page), "http_stream_page")))
 		return;
-	c->buffer_size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(size_spin));
-	c->prebuffer = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(pre_spin));
-	c->use_proxy = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(proxy_use));
+	c->buffer_size = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(p->size_spin));
+	c->prebuffer = gtk_spin_button_get_value_as_int(GTK_SPIN_BUTTON(p->pre_spin));
+	c->use_proxy = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->proxy_use));
 	g_free(c->proxy_host);
-	c->proxy_host = g_strdup(gtk_entry_get_text(GTK_ENTRY(proxy_host_entry)));
-	c->proxy_port = atoi(gtk_entry_get_text(GTK_ENTRY(proxy_port_entry)));
+	c->proxy_host = g_strdup(gtk_entry_get_text(GTK_ENTRY(p->proxy_host_entry)));
+	c->proxy_port = atoi(gtk_entry_get_text(GTK_ENTRY(p->proxy_port_entry)));
 	c->proxy_use_auth =
-		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(proxy_auth_use));
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->proxy_auth_use));
 	g_free(c->proxy_user);
-	c->proxy_user = entry_text_or_null(proxy_user_entry);
+	c->proxy_user = entry_text_or_null(p->proxy_user_entry);
 	g_free(c->proxy_pass);
-	c->proxy_pass = entry_text_or_null(proxy_pass_entry);
-	c->save_stream = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(save_use));
+	c->proxy_pass = entry_text_or_null(p->proxy_pass_entry);
+	c->save_stream = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->save_use));
 	g_free(c->save_path);
-	c->save_path = g_strdup(gtk_entry_get_text(GTK_ENTRY(save_entry)));
+	c->save_path = g_strdup(gtk_entry_get_text(GTK_ENTRY(p->save_entry)));
 	c->title_streaming =
-		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(title_use));
+		gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(p->title_use));
 	config_save();
 }
 

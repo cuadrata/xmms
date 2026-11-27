@@ -20,9 +20,9 @@ Changes for the XMMS tree:
     pick up the XMMS program's internal util.h.
   * plugin.c uses snprintf() instead of FLAC's internal
     flac_snprintf().
-  * http.c is gone: streams are fetched by the HTTP code the input
-    plugins share, in Input/common, which also keeps the streaming
-    settings. The Icecast 1 UDP title channel went with it.
+  * http.c is gone: streams are fetched by XMMS's own HTTP code
+    (xmms/httpstream.c), which also keeps the streaming settings. The
+    Icecast 1 UDP title channel went with it.
   * The plugin reports its own version (1.4.1), not XMMS's VERSION.
   * share/grabbag/replaygain.c keeps only the functions the plugin
     uses (loading ReplayGain tags, computing the scale factor), so

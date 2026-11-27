@@ -42,7 +42,7 @@
 
 #include "mp4.h"
 #include "alac.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 /* The most output one packet can make: ALAC's largest frame length. */
 #define MAX_FRAMES	65536

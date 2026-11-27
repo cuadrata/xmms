@@ -34,7 +34,7 @@
 #include "libxmms/util.h"
 #include "xmms/i18n.h"
 
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 #include "id3v2.h"
 #include "mpg123-plugin.h"
 

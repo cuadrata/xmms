@@ -5,7 +5,7 @@
 
 #include <gtk/gtk.h>
 
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 #include "mpg123-plugin.h"
 #include "libxmms/util.h"
 #include "xmms/i18n.h"
@@ -14,6 +14,7 @@
 #include "libxmms/titlestring.h"
 
 static GtkWidget *mpg123_configurewin = NULL;
+static GtkWidget *stream_page;
 static GtkWidget *vbox, *notebook;
 static GtkWidget *decode_vbox, *decode_hbox1;
 static GtkWidget *decode_res_frame, *decode_res_vbox, *decode_res_16, *decode_res_8;
@@ -55,7 +56,7 @@ static void mpg123_configurewin_ok(GtkWidget * widget, gpointer data)
 		mpg123_cfg.detect_by = DETECT_BOTH;
 	else mpg123_cfg.detect_by = DETECT_EXTENSION;
 
-	http_stream_config_page_apply();
+	http_stream_config_page_apply(stream_page);
 
 	mpg123_cfg.title_override = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(title_override));
 	mpg123_cfg.disable_id3v2 = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(title_id3v2_disable));
@@ -217,7 +218,10 @@ void mpg123_configure(void)
 
 	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), decode_vbox, gtk_label_new(_("Decoder")));
 
-	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), http_stream_config_page(), gtk_label_new(_("Streaming")));
+	stream_page = http_stream_config_page();
+	gtk_signal_connect(GTK_OBJECT(stream_page), "destroy",
+			   GTK_SIGNAL_FUNC(gtk_widget_destroyed), &stream_page);
+	gtk_notebook_append_page(GTK_NOTEBOOK(notebook), stream_page, gtk_label_new(_("Streaming")));
 
 	title_frame = gtk_frame_new(_("ID3 Tags:"));
 	gtk_container_border_width(GTK_CONTAINER(title_frame), 5);

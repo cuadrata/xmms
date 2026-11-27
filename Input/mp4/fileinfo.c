@@ -34,7 +34,7 @@
 
 #include "mp4.h"
 #include "alac.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 /* The tags shown, in order. */
 static const char *labels[] =

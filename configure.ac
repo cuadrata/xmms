@@ -529,7 +529,6 @@ Output/OSS/Makefile
 Output/alsa/Makefile
 Output/sndio/Makefile
 Input/Makefile
-Input/common/Makefile
 Input/wav/Makefile
 Input/mpg123/Makefile
 Input/mikmod/Makefile

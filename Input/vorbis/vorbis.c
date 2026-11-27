@@ -51,7 +51,7 @@
 #include <xmms/i18n.h>
 
 #include "vorbis.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 extern vorbis_config_t vorbis_cfg;
 

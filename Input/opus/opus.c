@@ -33,7 +33,7 @@
 #include "libxmms/charset.h"
 
 #include "opus.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 /* Opus always decodes at 48 kHz. */
 #define OPUS_RATE 48000

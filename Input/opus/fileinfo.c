@@ -29,7 +29,7 @@
 #include "libxmms/xentry.h"
 
 #include "opus.h"
-#include "httpstream.h"
+#include "xmms/httpstream.h"
 
 /* The tags shown, in order, with the labels they are shown under. */
 static const struct
