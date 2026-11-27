@@ -157,7 +157,8 @@ static void stream_title_changed_(const gchar *title)
 	set_track_info(title, -1);
 }
 
-static const HttpStreamClient flac_stream_ = { &flac_ip, ".flac", stream_title_changed_ };
+static const HttpStreamClient flac_stream_ = { ".flac", stream_title_changed_ };
+static const gchar *const flac_types_[] = { "audio/flac", "audio/x-flac", NULL };
 
 static FLAC__bool is_http_source(const char *source)
 {
@@ -217,6 +218,8 @@ int FLAC_XMMS__is_our_file(char *filename)
 {
 	char *ext;
 
+	if(is_http_source(filename) && http_stream_type_known(filename))
+		return http_stream_type_is(filename, flac_types_);
 	ext = strrchr(filename, '.');
 	if(ext)
 		if(!g_ascii_strcasecmp(ext, ".flac") || !g_ascii_strcasecmp(ext, ".fla"))

@@ -29,8 +29,6 @@
 
 #include <gtk/gtk.h>
 
-#include "xmms/plugin.h"
-
 typedef struct
 {
 	gint buffer_size;		/* KB */
@@ -47,8 +45,6 @@ typedef struct
 
 typedef struct
 {
-	/* The plugin, for its status line. */
-	InputPlugin *ip;
 	/* Appended to the names of saved streams, such as ".ogg". */
 	const gchar *save_suffix;
 	/*
@@ -75,10 +71,29 @@ gboolean http_stream_is_url(const gchar *name);
 
 /*
  * Start fetching url from byte offset, closing any stream already open.
- * Reads block until the buffer has filled to the prebuffer level.
+ * Reads block until the buffer has filled to the prebuffer level. The
+ * stream XMMS opened for url to find its plugin is taken over as it is,
+ * with nothing read from it yet.
  */
 gboolean http_stream_open(const HttpStreamClient *client, const gchar *url,
 			  guint64 offset);
+
+/*
+ * For XMMS, before it picks a plugin for url: open it, and wait for its
+ * server's reply, the end, or give_up() to say TRUE. FALSE if there was
+ * no reply.
+ */
+gboolean http_stream_probe(const gchar *url, gboolean (*give_up)(void));
+
+/*
+ * For a plugin's is_our_file(), with the stream open for url: whether
+ * its server said what kind of audio it is, and if so whether that is
+ * one of types, a NULL-terminated list of media types such as
+ * "audio/aacp". With no type, or one that could be anything, the URL
+ * is all there is to go by.
+ */
+gboolean http_stream_type_known(const gchar *url);
+gboolean http_stream_type_is(const gchar *url, const gchar *const *types);
 
 /* Read up to length bytes; 0 at the end of the stream or once closed. */
 gint http_stream_read(gpointer data, gint length);

@@ -116,7 +116,10 @@ static OggVorbis_File vf;
 static pthread_t tid;
 int vorbis_playing;
 
-static const HttpStreamClient vorbis_stream = { &vorbis_ip, ".ogg", NULL };
+static const HttpStreamClient vorbis_stream = { ".ogg", NULL };
+static const gchar *const vorbis_types[] =
+	{ "audio/vorbis", "audio/x-vorbis", NULL };
+
 /* Under pause_lock: whether the output is open yet, and a pause asked
  * for before it was. */
 static pthread_mutex_t pause_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -148,6 +151,8 @@ static int vorbis_check_file(char *filename)
 
 	/* is this our http resource? */
 	if (http_stream_is_url(filename)) {
+		if (http_stream_type_known(filename))
+			return http_stream_type_is(filename, vorbis_types);
 		ext = strrchr(filename, '.');
 		if (ext) {
 			if (!g_ascii_strncasecmp(ext, ".ogg", 4)) {

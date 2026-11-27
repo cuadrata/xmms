@@ -19,6 +19,7 @@
  */
 #include "xmms.h"
 #include "fft.h"
+#include "httpstream.h"
 #include "libxmms/titlestring.h"
 #include "libxmms/util.h"
 #include "libxmms/xentry.h"
@@ -279,6 +280,17 @@ static void call_begin(const gchar *what)
 	pthread_mutex_unlock(&ctl_lock);
 }
 
+/* While asking a stream's server: whether the song is no longer wanted. */
+static gboolean unwanted(void)
+{
+	gboolean gone;
+
+	pthread_mutex_lock(&ctl_lock);
+	gone = ctl_quit || cur_serial != want_serial;
+	pthread_mutex_unlock(&ctl_lock);
+	return gone;
+}
+
 static void call_end(void)
 {
 	pthread_mutex_lock(&ctl_lock);
@@ -306,6 +318,9 @@ static void *ctl_loop(void *arg)
 			output_interrupt();
 			if (ip && ip->stop)
 				ip->stop();
+			/* A stream no plugin took. */
+			if (http_stream_is_url(cur_file))
+				http_stream_close();
 			output_interrupt_done();
 			free_vis_data();
 			call_end();
@@ -318,8 +333,16 @@ static void *ctl_loop(void *arg)
 			g_free(cur_file);
 			cur_file = g_strdup(want_file);
 			call_begin("opening");
+			/*
+			 * A stream is picked by what its server says it is,
+			 * so it is asked first; the plugin takes over the
+			 * connection.
+			 */
+			if (http_stream_is_url(cur_file))
+				http_stream_probe(cur_file, unwanted);
 			/* Started even if no plugin takes it: then it is skipped. */
-			for (node = get_input_list(); node && !ip; node = node->next)
+			for (node = get_input_list(); node && !ip && !unwanted();
+			     node = node->next)
 				if (node->data && !g_list_find(disabled_iplugins, node->data) &&
 				    ((InputPlugin *) node->data)->is_our_file(cur_file))
 					ip = node->data;

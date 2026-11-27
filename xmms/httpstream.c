@@ -46,6 +46,8 @@
 #include "xmms/i18n.h"
 
 #include "httpstream.h"
+#include "plugin.h"
+#include "input.h"
 
 #define MAX_REDIRECTS	5
 #define MAX_LINE	1024
@@ -366,25 +368,34 @@ void http_stream_config_page_apply(GtkWidget *page)
  * The stream
  */
 
-static const HttpStreamClient *client;
-static gchar *stream_url;
 static guint64 stream_offset;
 
 static pthread_t thread;
 static gboolean thread_running;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 
+/*
+ * Under lock. The client is NULL while XMMS asks what the stream is,
+ * until the plugin it picks takes the stream over.
+ */
+static const HttpStreamClient *client;
+static gchar *stream_url;
+static gboolean taken;		/* read from since it was opened */
+
 /* Written by the stream's thread, read by the plugin, under lock. */
-static gboolean going, eof, prebuffering;
+static gboolean going, eof, prebuffering, replied;
 static gchar *buffer;
 static gint buffer_length, prebuffer_length, rd_index, wr_index;
 
 /* The stream's thread's own. */
-static FILE *save_file;
 static gint icy_metaint;
 
 /* Set by the stream's thread, read by the plugin, under lock. */
-static gchar *icy_name, *icy_title_now;
+static gchar *icy_name, *icy_title_now, *content_type;
+
+/* The reader's own: the stream as read, kept on disk if asked. */
+static FILE *save_file;
+static gboolean save_tried;
 
 static GtkWidget *error_dialog;
 
@@ -407,8 +418,7 @@ static gint used_locked(void)
 
 static void set_status(const gchar *text)
 {
-	if (client->ip && client->ip->set_info_text)
-		client->ip->set_info_text((gchar *) text);
+	input_set_info_text((gchar *) text);
 }
 
 static void show_error(const gchar *text)
@@ -900,6 +910,26 @@ static gboolean proxy_tunnel(Conn *c, const gchar *host, const gchar *authority,
 }
 #endif
 
+/* A Content-Type header's media type, such as "audio/aacp", or NULL. */
+static void set_content_type(const gchar *value)
+{
+	gchar *type = NULL, *p;
+
+	if (value)
+	{
+		type = g_strdup(value);
+		if ((p = strchr(type, ';')) != NULL)
+			*p = '\0';
+		g_strstrip(type);
+		for (p = type; *p; p++)
+			*p = g_ascii_tolower(*p);
+	}
+	pthread_mutex_lock(&lock);
+	g_free(content_type);
+	content_type = type;
+	pthread_mutex_unlock(&lock);
+}
+
 /*
  * Connect, send the request and read the reply's headers, following
  * redirects, but not from https to http. Leaves conn at the body.
@@ -1052,6 +1082,8 @@ static gboolean http_request(void)
 			}
 			else if (!g_ascii_strncasecmp(line, "icy-metaint:", 12))
 				icy_metaint = atoi(line + 12);
+			else if (!g_ascii_strncasecmp(line, "content-type:", 13))
+				set_content_type(line + 13);
 			else if (!g_ascii_strncasecmp(line, "location:", 9))
 			{
 				g_free(location);
@@ -1083,23 +1115,48 @@ static gboolean http_request(void)
 			g_free(url);
 			url = location;
 			icy_metaint = 0;
+			set_content_type(NULL);
 			continue;
 		}
 		g_free(location);
 		g_free(url);
+		pthread_mutex_lock(&lock);
+		replied = TRUE;
+		pthread_mutex_unlock(&lock);
 		return TRUE;
 	}
 	g_free(url);
 	return FALSE;
 }
 
+/* The last part of a URL's path, or its host if there is none. */
+static gchar *url_name(const gchar *url)
+{
+	const gchar *name;
+
+	name = strrchr(url, '/');
+	name = name && name[1] ? name + 1 : url;
+	if (http_stream_is_url(name))
+		name = strstr(name, "://") + 3;
+	return g_strdup(name);
+}
+
+/* From the reader, which has the stream to itself by then. */
 static void save_open(void)
 {
 	HttpStreamConfig *c = &http_stream_cfg;
 	gchar *name, *p, *path;
 	gint i;
 
-	name = http_stream_get_title(stream_url);
+	save_tried = TRUE;
+	if (!c->save_stream || !client)
+		return;
+	/* Named after the station, not the song playing when it starts. */
+	pthread_mutex_lock(&lock);
+	name = icy_name && *icy_name ? g_strdup(icy_name) : NULL;
+	pthread_mutex_unlock(&lock);
+	if (!name)
+		name = url_name(stream_url);
 	for (p = name; *p; p++)
 		if (*p == '/')
 			*p = '_';
@@ -1122,12 +1179,6 @@ static void save_open(void)
 /* Queue audio for the plugin, waiting for room; FALSE once stopped. */
 static gboolean push(const gchar *data, gint len)
 {
-	if (save_file && fwrite(data, 1, len, save_file) != (size_t) len)
-	{
-		fclose(save_file);
-		save_file = NULL;
-	}
-
 	while (len > 0)
 	{
 		gint room, n;
@@ -1164,6 +1215,7 @@ static void icy_title(const gchar *meta)
 {
 	const gchar *start = strstr(meta, "StreamTitle='"), *end;
 	gchar *title, *name, *full;
+	void (*changed)(const gchar *title);
 
 	if (!start)
 		return;
@@ -1182,9 +1234,10 @@ static void icy_title(const gchar *meta)
 	pthread_mutex_lock(&lock);
 	g_free(icy_title_now);
 	icy_title_now = g_strdup(full);
+	changed = client ? client->title_changed : NULL;
 	pthread_mutex_unlock(&lock);
-	if (client->title_changed)
-		client->title_changed(full);
+	if (changed)
+		changed(full);
 	g_free(full);
 	g_free(name);
 	g_free(title);
@@ -1195,12 +1248,10 @@ static void *stream_loop(void *arg)
 	gchar data[4096], meta[16 * 255 + 1];
 	gint until_meta, meta_left = 0, meta_len = 0;
 	gboolean in_meta = FALSE;
+	gboolean status_shown = TRUE;	/* http_request() leaves one up */
 
 	if (http_request())
 	{
-		if (http_stream_cfg.save_stream)
-			save_open();
-
 		until_meta = icy_metaint;
 		while (is_going())
 		{
@@ -1218,6 +1269,13 @@ static void *stream_loop(void *arg)
 			{
 				set_status(status);
 				g_free(status);
+				status_shown = TRUE;
+			}
+			else if (status_shown)
+			{
+				/* Playing: the song's title again. */
+				set_status(NULL);
+				status_shown = FALSE;
 			}
 
 			if (!conn_wait(&conn))
@@ -1270,11 +1328,6 @@ static void *stream_loop(void *arg)
 			}
 		}
 		conn_close(&conn);
-		if (save_file)
-		{
-			fclose(save_file);
-			save_file = NULL;
-		}
 	}
 
 	pthread_mutex_lock(&lock);
@@ -1294,13 +1347,29 @@ gboolean http_stream_is_url(const gchar *name)
 gboolean http_stream_open(const HttpStreamClient *c, const gchar *url,
 			  guint64 offset)
 {
+	gboolean same;
+
+	/* The stream XMMS asked about, taken over as it is. */
+	pthread_mutex_lock(&lock);
+	same = thread_running && !taken && !client && offset == 0 &&
+		stream_offset == 0 && stream_url && !strcmp(url, stream_url);
+	if (same)
+		client = c;
+	pthread_mutex_unlock(&lock);
+	if (same)
+		return TRUE;
+
 	http_stream_close();
 	http_stream_config_load();
 
+	pthread_mutex_lock(&lock);
 	client = c;
 	stream_url = g_strdup(url);
+	taken = replied = FALSE;
+	pthread_mutex_unlock(&lock);
 	stream_offset = offset;
 	icy_metaint = 0;
+	save_tried = FALSE;
 
 	buffer_length = http_stream_cfg.buffer_size * 1024;
 	prebuffer_length = buffer_length * http_stream_cfg.prebuffer / 100;
@@ -1319,6 +1388,60 @@ gboolean http_stream_open(const HttpStreamClient *c, const gchar *url,
 	return thread_running;
 }
 
+gboolean http_stream_probe(const gchar *url, gboolean (*give_up)(void))
+{
+	gboolean answered = FALSE, done = FALSE;
+
+	if (!http_stream_open(NULL, url, 0))
+		return FALSE;
+	while (!done && !(give_up && give_up()))
+	{
+		xmms_usleep(10000);
+		pthread_mutex_lock(&lock);
+		answered = replied;
+		done = replied || eof;
+		pthread_mutex_unlock(&lock);
+	}
+	return answered;
+}
+
+/*
+ * The server's media type for the stream open for url, if it names a
+ * kind of audio. audio/ogg could hold Vorbis, Opus or FLAC, so it is
+ * left to the URL as much as no type at all.
+ */
+static gboolean specific_type(const gchar *url, const gchar *const *types,
+			      gboolean *is_one)
+{
+	gboolean known = FALSE;
+
+	pthread_mutex_lock(&lock);
+	if (stream_url && content_type && !strcmp(url, stream_url) &&
+	    !strncmp(content_type, "audio/", 6) &&
+	    strcmp(content_type, "audio/ogg") && strcmp(content_type, "audio/x-ogg"))
+	{
+		known = TRUE;
+		for (*is_one = FALSE; types && *types && !*is_one; types++)
+			*is_one = !strcmp(content_type, *types);
+	}
+	pthread_mutex_unlock(&lock);
+	return known;
+}
+
+gboolean http_stream_type_known(const gchar *url)
+{
+	gboolean is_one;
+
+	return specific_type(url, NULL, &is_one);
+}
+
+gboolean http_stream_type_is(const gchar *url, const gchar *const *types)
+{
+	gboolean is_one;
+
+	return specific_type(url, types, &is_one) && is_one;
+}
+
 gint http_stream_read(gpointer data, gint length)
 {
 	gint off = 0;
@@ -1333,6 +1456,7 @@ gint http_stream_read(gpointer data, gint length)
 		xmms_usleep(10000);
 	}
 	/* The lock is held here. */
+	taken = TRUE;
 	while (going && off < length && used_locked() > 0)
 	{
 		gint n = MIN(length - off,
@@ -1343,6 +1467,14 @@ gint http_stream_read(gpointer data, gint length)
 		off += n;
 	}
 	pthread_mutex_unlock(&lock);
+
+	if (off > 0 && !save_tried)
+		save_open();
+	if (save_file && off > 0 && fwrite(data, 1, off, save_file) != (size_t) off)
+	{
+		fclose(save_file);
+		save_file = NULL;
+	}
 	return off;
 }
 
@@ -1357,6 +1489,11 @@ void http_stream_close(void)
 		pthread_join(thread, NULL);
 		thread_running = FALSE;
 	}
+	if (save_file)
+	{
+		fclose(save_file);
+		save_file = NULL;
+	}
 
 	pthread_mutex_lock(&lock);
 	g_free(buffer);
@@ -1366,14 +1503,16 @@ void http_stream_close(void)
 	icy_name = NULL;
 	g_free(icy_title_now);
 	icy_title_now = NULL;
-	pthread_mutex_unlock(&lock);
+	g_free(content_type);
+	content_type = NULL;
 	g_free(stream_url);
 	stream_url = NULL;
+	client = NULL;
+	pthread_mutex_unlock(&lock);
 }
 
 gchar *http_stream_get_title(const gchar *url)
 {
-	const gchar *name;
 	gchar *title = NULL;
 
 	pthread_mutex_lock(&lock);
@@ -1385,12 +1524,5 @@ gchar *http_stream_get_title(const gchar *url)
 			title = g_strdup(icy_name);
 	}
 	pthread_mutex_unlock(&lock);
-	if (title)
-		return title;
-
-	name = strrchr(url, '/');
-	name = name && name[1] ? name + 1 : url;
-	if (http_stream_is_url(name))
-		name = strstr(name, "://") + 3;
-	return g_strdup(name);
+	return title ? title : url_name(url);
 }

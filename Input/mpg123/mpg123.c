@@ -57,7 +57,13 @@ gchar *mpg123_playing_url;
 
 static void stream_title_changed(const gchar *title);
 static const HttpStreamClient mpg123_stream =
-	{ &mpg123_ip, ".mp3", stream_title_changed };
+	{ ".mp3", stream_title_changed };
+
+static const gchar *const mpeg_types[] =
+{
+	"audio/mpeg", "audio/mpg", "audio/mp3", "audio/x-mp3", "audio/mpeg3",
+	"audio/x-mpeg", "audio/x-mpeg-3", NULL
+};
 
 static gboolean is_url(const char *filename)
 {
@@ -373,6 +379,8 @@ static int is_our_file(char *filename)
 
 	if (is_url(filename))
 	{
+		if (http_stream_type_known(filename))
+			return http_stream_type_is(filename, mpeg_types);
 		/* Streams of other kinds are left to their plugins. */
 		ext = strrchr(filename, '.');
 		if (ext && (!g_ascii_strcasecmp(ext, ".ogg") ||

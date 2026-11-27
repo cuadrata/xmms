@@ -89,7 +89,13 @@ InputPlugin mp4_ip =
 
 mp4_config_t mp4_cfg;
 
-static const HttpStreamClient mp4_stream = { &mp4_ip, ".aac", NULL };
+static const HttpStreamClient mp4_stream = { ".aac", NULL };
+
+/* What servers call AAC streams, ADTS framed. */
+static const gchar *const aac_types[] =
+{
+	"audio/aac", "audio/aacp", "audio/x-aac", "audio/x-aacp", NULL
+};
 
 /* Where each channel goes when there are more than two to fold down. */
 enum { SP_L, SP_R, SP_C, SP_LS, SP_RS, SP_CS, SP_LFE };
@@ -694,8 +700,12 @@ static int mp4_is_our_file(char *filename)
 	int ours = FALSE;
 
 	if (is_http(filename))
+	{
+		if (http_stream_type_known(filename))
+			return http_stream_type_is(filename, aac_types);
 		return ext && (!g_ascii_strcasecmp(ext, ".aac") ||
 			       !g_ascii_strcasecmp(ext, ".aacp"));
+	}
 
 	if ((m = mp4_open(filename)) != NULL)
 	{

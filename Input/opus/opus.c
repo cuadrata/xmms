@@ -79,7 +79,8 @@ InputPlugin opus_ip =
 
 opus_config_t opus_cfg;
 
-static const HttpStreamClient opus_stream = { &opus_ip, ".opus", NULL };
+static const HttpStreamClient opus_stream = { ".opus", NULL };
+static const gchar *const opus_types[] = { "audio/opus", NULL };
 
 static pthread_t decode_thread;
 /* Shared with the decode thread: through xmms_shared_get() and _set(). */
@@ -128,6 +129,8 @@ static int opus_is_our_file(char *filename)
 
 	if (is_http(filename))
 	{
+		if (http_stream_type_known(filename))
+			return http_stream_type_is(filename, opus_types);
 		ext = strrchr(filename, '.');
 		return ext && !g_ascii_strcasecmp(ext, ".opus");
 	}

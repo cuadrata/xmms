@@ -682,12 +682,14 @@ first.
 3.6.1.1 Streaming
 -----------------
 Give XMMS a URL (Play Location, Control+L, or the playlist's url button)
-and the input plugin for the format fetches it. http:// and https://
-are supported, the latter when XMMS was built with OpenSSL or LibreSSL;
-a secure stream that redirects to an insecure one is refused. SHOUTcast
-and Icecast servers are supported, with the title of the current track
-when the server sends it. .pls and .m3u playlists fetched by URL are
-read like local ones.
+and it plays the stream with the input plugin for the kind of audio the
+server says it is, such as audio/aacp for AAC. When the server doesn't
+say, the URL's extension decides, and the MPEG plugin takes the rest.
+http:// and https:// are supported, the latter when XMMS was built with
+OpenSSL or LibreSSL; a secure stream that redirects to an insecure one
+is refused. SHOUTcast and Icecast servers are supported, with the title
+of the current track when the server sends it. .pls and .m3u playlists
+fetched by URL are read like local ones.
 
 The streaming settings are shared: the 'Streaming' tab in any input
 plugin's configuration shows the same settings, and a change made in one
