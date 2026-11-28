@@ -79,7 +79,7 @@ InputPlugin opus_ip =
 
 opus_config_t opus_cfg;
 
-static const HttpStreamClient opus_stream = { ".opus", NULL };
+static const HttpStreamClient opus_stream = { ".opus" };
 static const gchar *const opus_types[] = { "audio/opus", NULL };
 
 static pthread_t decode_thread;

@@ -145,19 +145,7 @@ FLAC_API InputPlugin *get_iplugin_info(void)
 	return &flac_ip;
 }
 
-void set_track_info(const char* title, int length_in_msec)
-{
-	if (xmms_shared_get(&stream_data_.is_playing)) {
-		flac_ip.set_info((char*) title, length_in_msec, stream_data_.sample_rate * stream_data_.channels * stream_data_.bits_per_sample, stream_data_.sample_rate, stream_data_.channels);
-	}
-}
-
-static void stream_title_changed_(const gchar *title)
-{
-	set_track_info(title, -1);
-}
-
-static const HttpStreamClient flac_stream_ = { ".flac", stream_title_changed_ };
+static const HttpStreamClient flac_stream_ = { ".flac" };
 static const gchar *const flac_types_[] = { "audio/flac", "audio/x-flac", NULL };
 
 static FLAC__bool is_http_source(const char *source)

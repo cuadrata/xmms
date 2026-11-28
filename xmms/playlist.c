@@ -20,6 +20,7 @@
 #include "xmms.h"
 #include <time.h>
 #include "libxmms/util.h"
+#include "httpstream.h"
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -614,15 +615,37 @@ void playlist_play(void)
 
 void playlist_set_info(char *title, int length, int rate, int freq, int nch)
 {
+	gchar *server_title;
+
 	PL_LOCK();
 	if (playlist_position)
 	{
+		/* A stream's server has the last word on what is playing. */
+		server_title = http_stream_server_title(playlist_position->filename);
 		g_free(playlist_position->title);
-		playlist_position->title = g_strdup(title);
+		playlist_position->title =
+			server_title ? server_title : g_strdup(title);
 		playlist_position->length = length;
 	}
 	PL_UNLOCK();
 	mainwin_set_song_info(rate, freq, nch);
+}
+
+/* From the stream's thread, when its server sends a new title. */
+void playlist_stream_title_changed(void)
+{
+	gchar *server_title = NULL;
+
+	PL_LOCK();
+	if (playlist_position &&
+	    (server_title = http_stream_server_title(playlist_position->filename)))
+	{
+		g_free(playlist_position->title);
+		playlist_position->title = server_title;
+	}
+	PL_UNLOCK();
+	if (server_title)
+		mainwin_set_info_text();
 }
 
 void playlist_check_pos_current(void)

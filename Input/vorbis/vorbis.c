@@ -116,7 +116,7 @@ static OggVorbis_File vf;
 static pthread_t tid;
 int vorbis_playing;
 
-static const HttpStreamClient vorbis_stream = { ".ogg", NULL };
+static const HttpStreamClient vorbis_stream = { ".ogg" };
 static const gchar *const vorbis_types[] =
 	{ "audio/vorbis", "audio/x-vorbis", NULL };
 

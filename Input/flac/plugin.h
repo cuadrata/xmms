@@ -28,7 +28,6 @@
 #  define G_INLINE_FUNC extern inline __attribute__((gnu_inline))
 #endif
 
-void set_track_info(const char* title, int length_in_msec);
 void FLAC_XMMS__file_info_box(char *filename);
 
 #endif

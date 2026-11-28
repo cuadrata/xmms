@@ -48,6 +48,7 @@
 #include "httpstream.h"
 #include "plugin.h"
 #include "input.h"
+#include "playlist.h"
 
 #define MAX_REDIRECTS	5
 #define MAX_LINE	1024
@@ -1215,7 +1216,6 @@ static void icy_title(const gchar *meta)
 {
 	const gchar *start = strstr(meta, "StreamTitle='"), *end;
 	gchar *title, *name, *full;
-	void (*changed)(const gchar *title);
 
 	if (!start)
 		return;
@@ -1234,10 +1234,8 @@ static void icy_title(const gchar *meta)
 	pthread_mutex_lock(&lock);
 	g_free(icy_title_now);
 	icy_title_now = g_strdup(full);
-	changed = client ? client->title_changed : NULL;
 	pthread_mutex_unlock(&lock);
-	if (changed)
-		changed(full);
+	playlist_stream_title_changed();
 	g_free(full);
 	g_free(name);
 	g_free(title);
@@ -1509,6 +1507,17 @@ void http_stream_close(void)
 	stream_url = NULL;
 	client = NULL;
 	pthread_mutex_unlock(&lock);
+}
+
+gchar *http_stream_server_title(const gchar *url)
+{
+	gchar *title = NULL;
+
+	pthread_mutex_lock(&lock);
+	if (stream_url && icy_title_now && !strcmp(url, stream_url))
+		title = g_strdup(icy_title_now);
+	pthread_mutex_unlock(&lock);
+	return title;
 }
 
 gchar *http_stream_get_title(const gchar *url)

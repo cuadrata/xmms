@@ -55,9 +55,7 @@ gchar *mpg123_playing_url;
 
 /* The equaliser, as XMMS last set it, and whether it has changed. */
 
-static void stream_title_changed(const gchar *title);
-static const HttpStreamClient mpg123_stream =
-	{ ".mp3", stream_title_changed };
+static const HttpStreamClient mpg123_stream = { ".mp3" };
 
 static const gchar *const mpeg_types[] =
 {
@@ -467,23 +465,6 @@ static gboolean still_going(void)
 	return g;
 }
 
-static void stream_title_changed(const gchar *title)
-{
-	gboolean g;
-	gint bitrate, mode;
-	glong rate;
-
-	pthread_mutex_lock(&lock);
-	g = going;
-	bitrate = playing_bitrate;
-	rate = playing_rate;
-	mode = playing_mode;
-	pthread_mutex_unlock(&lock);
-	if (g)
-		mpg123_ip.set_info((gchar *) title, -1, bitrate * 1000, rate,
-				   mode == MPG123_M_MONO ? 1 : 2);
-}
-
 gboolean mpg123_playing_info(gint *version, gint *layer, gint *bitrate,
 			     glong *rate, gint *mode)
 {
@@ -625,12 +606,6 @@ static void *decode_loop(void *arg)
 					pthread_mutex_lock(&lock);
 					playing_bitrate = fi.bitrate;
 					pthread_mutex_unlock(&lock);
-					if (stream)
-					{
-						/* Keep the title the server last sent. */
-						g_free(title);
-						title = http_stream_get_title(filename);
-					}
 					mpg123_ip.set_info(title, length, fi.bitrate * 1000,
 							   rate, channels);
 				}

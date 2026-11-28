@@ -89,7 +89,7 @@ InputPlugin mp4_ip =
 
 mp4_config_t mp4_cfg;
 
-static const HttpStreamClient mp4_stream = { ".aac", NULL };
+static const HttpStreamClient mp4_stream = { ".aac" };
 
 /* What servers call AAC streams, ADTS framed. */
 static const gchar *const aac_types[] =
@@ -123,6 +123,8 @@ typedef struct
 	FILE *fp;			/* ADTS file */
 	guint64 *frames;		/* ADTS frame offsets */
 	guint32 nframes, core_rate;
+	guint64 payload;		/* ADTS: the AAC in the frames counted */
+	guint32 counted;		/* a file's frames, or a stream's so far */
 	guint8 *packet;
 	gint packet_len;		/* ADTS: a frame read ahead, or 0 */
 	gint32 *wide;
@@ -175,6 +177,14 @@ gboolean mp4_adts_header(const guint8 *h, guint *rate, guint *channels,
 	return *length >= 7;
 }
 
+/* An ADTS frame's AAC, past its header and the header's CRC if any. */
+static guint adts_payload(const guint8 *h, guint length)
+{
+	guint header = (h[1] & 1) ? 7 : 9;
+
+	return length > header ? length - header : 0;
+}
+
 /* Where the audio starts, past any ID3v2 tag. */
 static long skip_id3(FILE *fp)
 {
@@ -187,9 +197,9 @@ static long skip_id3(FILE *fp)
 		((h[5] & 0x10) ? 10 : 0);
 }
 
-/* The offsets of every ADTS frame in a file. */
+/* The offsets of every ADTS frame in a file, and their AAC in bytes. */
 static gboolean adts_scan(FILE *fp, guint64 **frames, guint32 *nframes,
-			  guint32 *core_rate)
+			  guint32 *core_rate, guint64 *payload)
 {
 	guint8 h[7];
 	guint rate, ch, len, size = 0;
@@ -197,6 +207,8 @@ static gboolean adts_scan(FILE *fp, guint64 **frames, guint32 *nframes,
 
 	*frames = NULL;
 	*nframes = 0;
+	if (payload)
+		*payload = 0;
 	pos = skip_id3(fp);
 	while (fseeko(fp, pos, SEEK_SET) == 0 && fread(h, 1, 7, fp) == 7 &&
 	       mp4_adts_header(h, &rate, &ch, &len))
@@ -209,6 +221,8 @@ static gboolean adts_scan(FILE *fp, guint64 **frames, guint32 *nframes,
 		(*frames)[(*nframes)++] = pos;
 		if (*nframes == 1)
 			*core_rate = rate;
+		if (payload)
+			*payload += adts_payload(h, len);
 		pos += len;
 	}
 	if (*nframes < 2)
@@ -258,6 +272,14 @@ static int adts_frame(Dec *d)
 	if (len > ADTS_MAX || src_read(d, h + 7, len - 7) < (int) len - 7)
 		return 0;
 	d->next++;
+	if (d->stream)
+	{
+		/* A stream's rate can only be measured as it comes. */
+		if (!d->counted)
+			d->core_rate = rate;
+		d->payload += adts_payload(h, len);
+		d->counted++;
+	}
 	return len;
 }
 
@@ -316,12 +338,14 @@ static Dec *dec_open(const char *filename)
 	{
 		d->adts = TRUE;
 		if ((d->fp = fopen(filename, "rb")) == NULL ||
-		    !adts_scan(d->fp, &d->frames, &d->nframes, &d->core_rate) ||
+		    !adts_scan(d->fp, &d->frames, &d->nframes, &d->core_rate,
+			       &d->payload) ||
 		    fseeko(d->fp, (off_t) d->frames[0], SEEK_SET) != 0)
 		{
 			dec_close(d);
 			return NULL;
 		}
+		d->counted = d->nframes;
 	}
 
 	if (d->adts)
@@ -723,17 +747,30 @@ static int mp4_is_our_file(char *filename)
 	return ours;
 }
 
-static void show_info(Dec *d, const char *filename, int length, gchar **title)
+/* An ADTS file's or stream's average bitrate, from its frames' AAC. */
+static int adts_bitrate(Dec *d)
+{
+	if (!d->counted || !d->core_rate)
+		return 0;
+	return d->payload * 8 * d->core_rate / ((guint64) d->counted * 1024);
+}
+
+/*
+ * Returns the bitrate shown: a stream's is measured from its frames so
+ * far, so it is shown again as it changes.
+ */
+static int show_info(Dec *d, const char *filename, int length, gchar **title)
 {
 	int bitrate = 0;
 
 	g_free(*title);
 	*title = mp4_generate_title(d->mp4 ? &d->mp4->tags : NULL, filename);
-	if (length > 0 && d->mp4)
+	if (d->adts)
+		bitrate = adts_bitrate(d);
+	else if (length > 0)
 		bitrate = d->mp4->data_bytes * 8 * 1000 / length;
-	else if (length > 0 && d->adts && d->nframes)
-		bitrate = (d->frames[d->nframes - 1] - d->frames[0]) * 8 * 1000 / length;
 	mp4_ip.set_info(*title, length, bitrate, d->rate, d->channels);
+	return bitrate;
 }
 
 static void *decode_loop(void *arg)
@@ -742,7 +779,7 @@ static void *decode_loop(void *arg)
 	gchar *title = NULL;
 	gint16 *pcm = g_new(gint16, MAX_FRAMES * 2);
 	Dec *d;
-	int length, frames;
+	int length, frames, bitrate, timer = 0;
 
 	xmms_shared_set(&streaming, is_http(filename));
 	if ((d = dec_open(filename)) == NULL)
@@ -759,7 +796,7 @@ static void *decode_loop(void *arg)
 		xmms_shared_set(&eos, TRUE);
 		goto done;
 	}
-	show_info(d, filename, length, &title);
+	bitrate = show_info(d, filename, length, &title);
 
 	if (!mp4_ip.output->open_audio(FMT_S16_NE, d->rate, d->channels))
 	{
@@ -806,6 +843,15 @@ static void *decode_loop(void *arg)
 		if (!mp4_ip.pass_audio(FMT_S16_NE, d->channels, bytes, pcm))
 			continue;
 		frames = 0;
+
+		/* A stream's bitrate as it is measured, once a second. */
+		if (streaming && (mp4_ip.output->output_time() > timer + 1000 ||
+				  mp4_ip.output->output_time() < timer))
+		{
+			if (adts_bitrate(d) / 1000 != bitrate / 1000)
+				bitrate = show_info(d, filename, length, &title);
+			timer = mp4_ip.output->output_time();
+		}
 	}
 
 	pthread_mutex_lock(&pause_lock);
@@ -894,7 +940,7 @@ static void mp4_get_song_info(char *filename, char **title, int *length)
 	}
 	if ((fp = fopen(filename, "rb")) == NULL)
 		return;
-	if (adts_scan(fp, &frames, &nframes, &rate))
+	if (adts_scan(fp, &frames, &nframes, &rate, NULL))
 	{
 		*length = (guint64) (nframes - 1) * 1024 * 1000 / rate;
 		*title = mp4_generate_title(NULL, filename);

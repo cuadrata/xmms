@@ -42,6 +42,7 @@ guint playlist_ins_dir(char *dir, long pos, gboolean background);
 guint playlist_ins_url_string(gchar * string, glong pos);
 void playlist_play(void);
 void playlist_set_info(gchar * title, gint length, gint rate, gint freq, gint nch);
+void playlist_stream_title_changed(void);
 void playlist_check_pos_current(void);
 void playlist_next(void);
 void playlist_prev(void);

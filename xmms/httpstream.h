@@ -47,11 +47,6 @@ typedef struct
 {
 	/* Appended to the names of saved streams, such as ".ogg". */
 	const gchar *save_suffix;
-	/*
-	 * Called from the stream's thread with each title the server
-	 * sends in its ICY metadata; may be NULL.
-	 */
-	void (*title_changed)(const gchar *title);
 } HttpStreamClient;
 
 extern HttpStreamConfig http_stream_cfg;
@@ -105,5 +100,12 @@ void http_stream_close(void);
  * the station's name; for any other url, its file name.
  */
 gchar *http_stream_get_title(const gchar *url);
+
+/*
+ * For the stream open, the title the server last sent, or NULL. While
+ * it plays, XMMS shows this one in place of the plugin's title, and
+ * shows each new one as it comes.
+ */
+gchar *http_stream_server_title(const gchar *url);
 
 #endif
